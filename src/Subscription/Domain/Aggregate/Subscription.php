@@ -111,7 +111,13 @@ class Subscription
         $this->currentPeriodStart = $now;
         $this->currentPeriodEnd = $now->add($billingInterval);
 
-        $this->recordEvent(new TrialEnded($this->id, $this->currentPeriodStart, $this->currentPeriodEnd, $now));
+        $this->recordEvent(new TrialEnded(
+            $this->id,
+            $this->tenantId,
+            $this->currentPeriodStart,
+            $this->currentPeriodEnd,
+            $now,
+        ));
     }
 
     public function markPastDue(\DateTimeImmutable $now): void

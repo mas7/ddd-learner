@@ -237,6 +237,7 @@ class SubscriptionTest extends TestCase
         /** @var TrialEnded $event */
         $event = $events[1];
         $this->assertTrue($event->subscriptionId->equals($subscription->id));
+        $this->assertTrue($subscription->tenantId->equals($event->tenantId));
         $this->assertEquals($now, $event->occurredAt);
         $this->assertEquals($now, $event->newPeriodStart);
         $this->assertEquals($now->add(new \DateInterval('P1M')), $event->newPeriodEnd);
