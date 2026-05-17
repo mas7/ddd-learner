@@ -4,6 +4,9 @@ namespace BillingAndPayments\Domain\Aggregate;
 
 use BillingAndPayments\Domain\Event\DomainEvent;
 use BillingAndPayments\Domain\Event\InvoiceIssued;
+use BillingAndPayments\Domain\Event\InvoiceRefunded;
+use BillingAndPayments\Domain\Event\PaymentFailed;
+use BillingAndPayments\Domain\Event\PaymentSucceeded;
 use BillingAndPayments\Domain\ValueObject\InvoiceId;
 use BillingAndPayments\Domain\ValueObject\InvoiceStatus;
 use BillingAndPayments\Domain\ValueObject\InvoiceLine;
@@ -177,6 +180,45 @@ class Invoice
     public function equals(Invoice $other): bool
     {
         return $this->id->equals($other->id);
+    }
+
+    public function pay(\DateTimeImmutable $now): void
+    {
+        $this->status->assertCanTransitionTo(InvoiceStatus::Paid);
+        $this->status = InvoiceStatus::Paid;
+        $this->paidAt = $now;
+        $this->recordEvent(new PaymentSucceeded(
+            $this->id,
+            $this->total(),
+            $now,
+            $now,
+        ));
+    }
+
+    public function fail(\DateTimeImmutable $now): void
+    {
+        $this->status->assertCanTransitionTo(InvoiceStatus::Failed);
+        $this->status = InvoiceStatus::Failed;
+        $this->failedAt = $now;
+        $this->recordEvent(new PaymentFailed(
+            $this->id,
+            $this->total(),
+            $now,
+            $now,
+        ));
+    }
+
+    public function refund(\DateTimeImmutable $now): void
+    {
+        $this->status->assertCanTransitionTo(InvoiceStatus::Refunded);
+        $this->status = InvoiceStatus::Refunded;
+        $this->refundedAt = $now;
+        $this->recordEvent(new InvoiceRefunded(
+            $this->id,
+            $this->total(),
+            $now,
+            $now,
+        ));
     }
 
     public function pullEvents(): array

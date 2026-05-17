@@ -5,6 +5,9 @@ namespace Tests\Unit\BillingAndPayments\Domain\Aggregate;
 use PHPUnit\Framework\TestCase;
 use BillingAndPayments\Domain\Aggregate\Invoice;
 use BillingAndPayments\Domain\Event\InvoiceIssued;
+use BillingAndPayments\Domain\Event\InvoiceRefunded;
+use BillingAndPayments\Domain\Event\PaymentFailed;
+use BillingAndPayments\Domain\Event\PaymentSucceeded;
 use BillingAndPayments\Domain\ValueObject\InvoiceId;
 use BillingAndPayments\Domain\ValueObject\InvoiceLine;
 use BillingAndPayments\Domain\ValueObject\InvoiceStatus;
@@ -197,6 +200,158 @@ class InvoiceTest extends TestCase
         );
 
         $this->assertSame('EUR', $invoice->currency());
+    }
+
+    #[Test]
+    public function it_can_be_paid_when_pending(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+
+        $invoice->pay($now);
+
+        $this->assertSame(InvoiceStatus::Paid, $invoice->status());
+        $this->assertEquals($now, $invoice->paidAt());
+    }
+
+    #[Test]
+    public function it_can_be_paid_after_failure(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+        $invoice->fail($now);
+
+        $invoice->pay($now);
+
+        $this->assertSame(InvoiceStatus::Paid, $invoice->status());
+        $this->assertEquals($now, $invoice->paidAt());
+    }
+
+    #[Test]
+    public function it_can_be_failed_when_pending(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+
+        $invoice->fail($now);
+
+        $this->assertSame(InvoiceStatus::Failed, $invoice->status());
+        $this->assertEquals($now, $invoice->failedAt());
+    }
+
+    #[Test]
+    public function it_can_be_refunded_when_paid(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+        $invoice->pay($now);
+
+        $invoice->refund($now);
+
+        $this->assertSame(InvoiceStatus::Refunded, $invoice->status());
+        $this->assertEquals($now, $invoice->refundedAt());
+    }
+
+    #[Test]
+    public function it_throws_DomainException_when_paying_a_refunded_invoice(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+        $invoice->pay($now);
+        $invoice->refund($now);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Cannot transition invoice from refunded to paid.');
+        $invoice->pay($now);
+    }
+
+    #[Test]
+    public function it_throws_DomainException_when_refunding_a_pending_invoice(): void
+    {
+        $invoice = $this->issueInvoice();
+        $invoice->pullEvents();
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Cannot transition invoice from pending to refunded.');
+        $invoice->refund(new \DateTimeImmutable('2026-05-15'));
+    }
+
+    #[Test]
+    public function it_records_a_payment_succeeded_event_when_paid(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+
+        $invoice->pay($now);
+        $events = $invoice->pullEvents();
+
+        $this->assertCount(2, $events);
+        $this->assertInstanceOf(InvoiceIssued::class, $events[0]);
+        $this->assertInstanceOf(PaymentSucceeded::class, $events[1]);
+
+        $event = $events[1];
+        $this->assertTrue($invoice->id->equals($event->invoiceId));
+        $this->assertTrue($invoice->total()->equals($event->total));
+        $this->assertEquals($now, $event->paidAt);
+        $this->assertEquals($now, $event->occurredAt);
+    }
+
+    #[Test]
+    public function it_records_a_payment_failed_event_when_failed(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+
+        $invoice->fail($now);
+        $events = $invoice->pullEvents();
+
+        $this->assertCount(2, $events);
+        $this->assertInstanceOf(InvoiceIssued::class, $events[0]);
+        $this->assertInstanceOf(PaymentFailed::class, $events[1]);
+
+        $event = $events[1];
+        $this->assertTrue($invoice->id->equals($event->invoiceId));
+        $this->assertTrue($invoice->total()->equals($event->total));
+        $this->assertEquals($now, $event->failedAt);
+        $this->assertEquals($now, $event->occurredAt);
+    }
+
+    #[Test]
+    public function it_records_an_invoice_refunded_event_when_refunded(): void
+    {
+        $now = new \DateTimeImmutable('2026-05-15');
+        $invoice = $this->issueInvoice();
+        $invoice->pay($now);
+
+        $invoice->refund($now);
+        $events = $invoice->pullEvents();
+
+        $this->assertCount(3, $events);
+        $this->assertInstanceOf(InvoiceIssued::class, $events[0]);
+        $this->assertInstanceOf(PaymentSucceeded::class, $events[1]);
+        $this->assertInstanceOf(InvoiceRefunded::class, $events[2]);
+
+        $event = $events[2];
+        $this->assertTrue($invoice->id->equals($event->invoiceId));
+        $this->assertTrue($invoice->total()->equals($event->total));
+        $this->assertEquals($now, $event->refundedAt);
+        $this->assertEquals($now, $event->occurredAt);
+    }
+
+    private function issueInvoice(): Invoice
+    {
+        return Invoice::issue(
+            TenantId::generate(),
+            SubscriptionId::generate(),
+            $this->someLines(),
+            new \DateTimeImmutable('2026-05-01'),
+            new \DateTimeImmutable('2026-05-31'),
+        );
     }
 
     /** @return InvoiceLine[] */
