@@ -1,59 +1,262 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# DDD Learner — A SaaS Billing Platform
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel 11 project demonstrating **Domain-Driven Design with two truly isolated bounded contexts** communicating through domain events. Built as a learning exercise; rigorous enough to ship.
 
-## About Laravel
+> **208 tests · 453 assertions · ~230ms full suite · 2 bounded contexts · 4 DDD layers · 0 Laravel imports in `Domain/`**
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+---
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## What this is
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+A SaaS subscription billing platform inspired by Stripe Billing. Customers subscribe to plans, trials end, invoices are issued, payments succeed or fail, refunds get issued. The interesting part isn't *what* it does — it's *how* it's architected:
 
-## Learning Laravel
+- **Strict 4-layer DDD** per bounded context: `Domain`, `Application`, `Infrastructure`, `UI`.
+- **Two bounded contexts** that don't import each other's internals.
+- **Cross-context communication via domain events** — no shared state, no synchronous calls.
+- **Anti-corruption layer (ACL)** translating types at the context boundary.
+- **Hexagonal architecture**: time, persistence, and event-dispatch are all injected ports.
+- **CQRS-lite**: command/handler pattern for writes, query/view-model for reads.
+- **~80% of the test suite runs in microseconds** because the domain layer has zero framework coupling.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+---
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Context map
 
-## Laravel Sponsors
+```mermaid
+graph BT
+    BP["Billing & Payments<br/><i>Core</i><br/>Invoices, payments, refunds"]
+    Sub["Subscription<br/><i>Core</i><br/>Lifecycle, trials, state machine"]
+    Id["Identity & Tenancy<br/><i>Generic</i><br/>Users, tenants, auth"]
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+    BP -.->|listens for<br/>TrialEnded| Sub
+    Sub -->|TenantId| Id
+    BP -->|TenantId| Id
 
-### Premium Partners
+    classDef core fill:#1e40af,stroke:#1e3a8a,color:#fff
+    classDef generic fill:#6b7280,stroke:#4b5563,color:#fff
+    class BP,Sub core
+    class Id generic
+```
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+**One-way knowledge flow**: Billing knows Subscription's *event contract* (and nothing else); Subscription doesn't know Billing exists.
 
-## Contributing
+---
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## The keystone — cross-context event flow
 
-## Code of Conduct
+When a subscription's trial ends, an invoice appears in Billing's database. **Without Subscription knowing Billing exists.**
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```
+Subscription::endTrial($now)
+        │
+        │  records TrialEnded event
+        ▼
+Application Handler pulls events
+        │
+        │  LaravelEventDispatcher
+        ▼
+   Laravel Event Bus (shared channel)
+        │
+        │  (listener registered in Billing's ServiceProvider)
+        ▼
+IssueInvoiceOnTrialEnded::handle()
+        │
+        │  ACL: translate Subscription's IDs → Billing's IDs
+        │  Build IssueInvoiceCommand
+        ▼
+IssueInvoiceHandler::handle()
+        │
+        ▼
+Invoice persisted · InvoiceIssued event dispatched
+```
 
-## Security Vulnerabilities
+**Proven by:** [`tests/Feature/Integration/SubscriptionToBillingIntegrationTest.php`](tests/Feature/Integration/SubscriptionToBillingIntegrationTest.php)
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```php
+event(new TrialEnded(...));         // one line
+$this->assertDatabaseCount('invoices', 1);   // proven
+```
+
+---
+
+## Architecture
+
+### Per-context structure
+
+Each bounded context lives under `src/<ContextName>/` and follows the same 4-layer rule:
+
+```
+src/Subscription/
+├── Domain/             # Pure PHP. No Laravel. No Eloquent. No Carbon.
+│   ├── Aggregate/      # Subscription (full state machine)
+│   ├── Entity/         # Plan
+│   ├── ValueObject/    # Money, IDs, status enum
+│   ├── Event/          # 5 domain events + interfaces
+│   ├── Exception/      # Domain-specific exceptions
+│   ├── Clock/          # Clock interface (port)
+│   └── Repository/     # Repository interface (port)
+│
+├── Application/        # Thin orchestration
+│   ├── Command/        # StartTrial, CancelSubscription
+│   ├── Query/          # FindSubscriptionById + SubscriptionView read model
+│   └── Handler/        # 3 handlers (2 commands + 1 query)
+│
+├── Infrastructure/     # Laravel-aware adapters
+│   ├── Repository/     # Eloquent + In-memory implementations
+│   ├── Event/          # Laravel + In-memory event dispatchers
+│   ├── Clock/          # SystemClock + FrozenClock
+│   ├── Persistence/    # Eloquent model (anemic, intentionally)
+│   └── Laravel/        # Service provider
+│
+└── UI/                 # Delivery mechanisms
+    └── Http/           # Controllers, form requests
+```
+
+`BillingAndPayments/` follows the exact same structure.
+
+### The 4 layers, summarised
+
+| Layer | Owns | Imports allowed |
+|-------|------|------------------|
+| **Domain** | Aggregates, VOs, domain events, interfaces | Standard PHP only |
+| **Application** | Commands, queries, handlers | Domain (its own context) |
+| **Infrastructure** | Repository impls, event dispatchers, ORM models | Domain, Application, Laravel, third-party libs |
+| **UI** | Controllers, form requests | Application, Infrastructure (sparingly) |
+
+The Domain layer of either context **could be lifted out and dropped into a Symfony / Slim / vanilla PHP project unchanged** — it has zero framework coupling.
+
+---
+
+## DDD concepts demonstrated (with file pointers)
+
+| Concept | Where to look |
+|---|---|
+| **Aggregate Root with state machine** | [`src/Subscription/Domain/Aggregate/Subscription.php`](src/Subscription/Domain/Aggregate/Subscription.php) |
+| **Aggregate with internal VO collection** | [`src/BillingAndPayments/Domain/Aggregate/Invoice.php`](src/BillingAndPayments/Domain/Aggregate/Invoice.php) |
+| **Value Object (always-valid, immutable)** | [`src/Subscription/Domain/ValueObject/Money.php`](src/Subscription/Domain/ValueObject/Money.php) |
+| **Typed-ID pattern** | [`src/Subscription/Domain/ValueObject/SubscriptionId.php`](src/Subscription/Domain/ValueObject/SubscriptionId.php) |
+| **State as a first-class type (enum)** | [`src/Subscription/Domain/ValueObject/SubscriptionStatus.php`](src/Subscription/Domain/ValueObject/SubscriptionStatus.php) |
+| **Domain event** | [`src/Subscription/Domain/Event/TrialEnded.php`](src/Subscription/Domain/Event/TrialEnded.php) |
+| **Domain-specific exception** | [`src/Subscription/Domain/Exception/SubscriptionNotFoundException.php`](src/Subscription/Domain/Exception/SubscriptionNotFoundException.php) |
+| **Repository pattern (port + adapter)** | [`src/Subscription/Domain/Repository/SubscriptionRepository.php`](src/Subscription/Domain/Repository/SubscriptionRepository.php) + [`src/Subscription/Infrastructure/Repository/EloquentSubscriptionRepository.php`](src/Subscription/Infrastructure/Repository/EloquentSubscriptionRepository.php) |
+| **Clock as a port** | [`src/Subscription/Domain/Clock/Clock.php`](src/Subscription/Domain/Clock/Clock.php) + [`src/Subscription/Infrastructure/Clock/SystemClock.php`](src/Subscription/Infrastructure/Clock/SystemClock.php) |
+| **Command + Handler (CQRS write)** | [`src/Subscription/Application/Command/StartTrialCommand.php`](src/Subscription/Application/Command/StartTrialCommand.php) + [`src/Subscription/Application/Handler/StartTrialHandler.php`](src/Subscription/Application/Handler/StartTrialHandler.php) |
+| **Query + View (CQRS read)** | [`src/Subscription/Application/Query/SubscriptionView.php`](src/Subscription/Application/Query/SubscriptionView.php) + [`src/Subscription/Application/Handler/FindSubscriptionByIdHandler.php`](src/Subscription/Application/Handler/FindSubscriptionByIdHandler.php) |
+| **Anti-corruption layer** | [`src/BillingAndPayments/Infrastructure/EventSubscriber/IssueInvoiceOnTrialEnded.php`](src/BillingAndPayments/Infrastructure/EventSubscriber/IssueInvoiceOnTrialEnded.php) |
+| **Cross-context integration test** | [`tests/Feature/Integration/SubscriptionToBillingIntegrationTest.php`](tests/Feature/Integration/SubscriptionToBillingIntegrationTest.php) |
+
+---
+
+## Test pyramid
+
+```
+                    /\
+                   /  \           Integration / E2E
+                  /----\          ~25 tests · ~85ms
+                 /      \
+                /--------\        Application + Infrastructure (with DB)
+               /          \       (a few of the above)
+              /            \
+             /--------------\     Domain unit tests (pure PHPUnit)
+            /                \    ~180 tests · ~30ms
+           /__________________\
+```
+
+**Run the whole suite:**
+
+```bash
+./vendor/bin/phpunit
+```
+
+```
+............................................................... 63 / 208 ( 30%)
+............................................................... 126 / 208 ( 60%)
+............................................................... 189 / 208 ( 90%)
+...................                                              208 / 208 (100%)
+
+Time: 00:00.232  Memory: 48.5 MB
+
+OK (208 tests, 453 assertions)
+```
+
+Unit tests don't boot Laravel. The domain layer is testable in milliseconds because nothing inside `src/*/Domain/` ever imports `Illuminate\…`.
+
+---
+
+## HTTP API
+
+Three endpoints, all protected by Sanctum bearer-token auth:
+
+| Verb | Path | Behavior |
+|------|------|----------|
+| `POST` | `/api/subscriptions` | Start a trial subscription |
+| `GET` | `/api/subscriptions/{id}` | Fetch the subscription view |
+| `DELETE` | `/api/subscriptions/{id}` | Cancel the subscription |
+
+Error mapping:
+
+| Failure | HTTP status |
+|---------|-------------|
+| Validation error (bad input) | 422 |
+| Domain rule violation (e.g., double-cancel) | 422 |
+| Resource not found | 404 |
+| Missing/invalid token | 401 |
+
+---
+
+## Tech stack
+
+- **PHP 8.2+** — readonly properties, enums, constructor property promotion, intersection types
+- **Laravel 11** — used only at the boundary (UI + Infrastructure layers)
+- **PHPUnit 11** — pure unit tests in `tests/Unit/`, integration in `tests/Feature/`
+- **Sanctum** — API token authentication
+- **SQLite (in-memory)** for tests, file-based for dev
+- **Ramsey UUID v7** for sortable identity values
+
+---
+
+## Running it
+
+```bash
+# Install
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+
+# Migrate
+php artisan migrate
+
+# Test
+./vendor/bin/phpunit
+
+# Serve
+php artisan serve
+```
+
+---
+
+## Known limitations & future work
+
+Honest list — these are gaps that would close in a production version:
+
+- **No register/login endpoints** — tests use `Sanctum::actingAs()`. The Identity & Tenancy bounded context exists in folder structure but isn't built out.
+- **Invoice has no HTTP endpoints yet** — only reachable via the cross-context event subscriber. Adding `GET /api/invoices/{id}` would be mechanical (same pattern as Subscription's).
+- **Hardcoded line price in the event subscriber** — `Money(2900, 'USD')` is a placeholder. A real system would query a Plan repository.
+- **No real payment gateway** — `Invoice::pay()` and `::fail()` are domain transitions; integrating Stripe/PayPal would be an Infrastructure adapter behind a `PaymentGateway` port.
+- **Single-tenant DB schema** — the `tenant_id` columns are indexed but not enforced as multi-tenant isolation at the SQL level.
+- **No projection/read-model caching** — `SubscriptionView::fromAggregate()` loads the full aggregate. Fine for now; a real system would denormalise.
+
+---
+
+## Why this exists
+
+Most "DDD in Laravel" tutorials stop at "look, I made a folder called `Domain/`" and proceed to put `extends Model` inside it. This project is the opposite — every line is a deliberate choice about layer separation, dependency direction, and bounded-context isolation.
+
+If you're a senior engineer evaluating this: every concept above is implemented for a *reason*, and that reason is one I can defend in interview-grade detail. If something feels over-engineered, ask "is this *necessary*?" — and the answer usually is "for this project, no; for the lesson, yes."
+
+---
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+MIT.
