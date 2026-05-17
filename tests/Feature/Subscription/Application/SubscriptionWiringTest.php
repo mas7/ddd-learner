@@ -13,7 +13,9 @@ use Subscription\Domain\Repository\SubscriptionRepository;
 use Subscription\Domain\ValueObject\PlanId;
 use Subscription\Domain\ValueObject\SubscriptionStatus;
 use Subscription\Domain\ValueObject\TenantId;
-use Subscription\Infrastructure\Event\InMemoryEventDispatcher;
+use Subscription\Domain\Event\TrialStarted;
+use Subscription\Infrastructure\Event\LaravelEventDispatcher;
+use Illuminate\Support\Facades\Event;
 use Subscription\Infrastructure\Repository\EloquentSubscriptionRepository;
 use Tests\TestCase;
 
@@ -32,7 +34,7 @@ class SubscriptionWiringTest extends TestCase
     public function it_binds_the_event_dispatcher_to_the_interface(): void
     {
         $dispatcher = $this->app->make(EventDispatcher::class);
-        $this->assertInstanceOf(InMemoryEventDispatcher::class, $dispatcher);
+        $this->assertInstanceOf(LaravelEventDispatcher::class, $dispatcher);
     }
 
     #[Test]
@@ -73,17 +75,16 @@ class SubscriptionWiringTest extends TestCase
     }
 
     #[Test]
-    public function event_dispatcher_singleton_collects_events_across_calls(): void
+    public function start_trial_handler_dispatches_events_through_the_laravel_bus(): void
     {
-        /** @var InMemoryEventDispatcher $dispatcher */
-        $dispatcher = $this->app->make(EventDispatcher::class);
-        $startHandler = $this->app->make(StartTrialHandler::class);
+        Event::fake();
 
+        $startHandler = $this->app->make(StartTrialHandler::class);
         $startHandler->handle(
-            new StartTrialCommand(TenantId::generate(), PlanId::generate(), 14)
+            new StartTrialCommand(TenantId::generate(), PlanId::generate(), 14),
         );
 
-        $this->assertCount(1, $dispatcher->dispatched());
+        Event::assertDispatched(TrialStarted::class);
     }
 
     #[Test]

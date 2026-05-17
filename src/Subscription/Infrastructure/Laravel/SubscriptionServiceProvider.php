@@ -5,7 +5,7 @@ namespace Subscription\Infrastructure\Laravel;
 use Illuminate\Support\ServiceProvider;
 use Subscription\Domain\Event\EventDispatcher;
 use Subscription\Domain\Repository\SubscriptionRepository;
-use Subscription\Infrastructure\Event\InMemoryEventDispatcher;
+use Subscription\Infrastructure\Event\LaravelEventDispatcher;
 use Subscription\Infrastructure\Repository\EloquentSubscriptionRepository;
 use Subscription\Domain\Clock\Clock;
 use Subscription\Infrastructure\Clock\SystemClock;
@@ -21,7 +21,7 @@ final class SubscriptionServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             EventDispatcher::class,
-            InMemoryEventDispatcher::class,
+            LaravelEventDispatcher::class,
         );
 
         $this->app->singleton(
