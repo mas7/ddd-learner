@@ -1,6 +1,6 @@
 # DDD Learner — A SaaS Billing Platform
 
-A Laravel 11 project demonstrating **Domain-Driven Design with two truly isolated bounded contexts** communicating through domain events. Built as a learning exercise; rigorous enough to ship.
+A Laravel 12 project demonstrating **Domain-Driven Design with two truly isolated bounded contexts** communicating through domain events. Built as a learning exercise; rigorous enough to ship.
 
 > **214 tests · 464 assertions · ~230ms full suite · 2 bounded contexts · 4 DDD layers · 0 Laravel imports in `Domain/`**
 
@@ -210,7 +210,7 @@ Error mapping:
 ## Tech stack
 
 - **PHP 8.2+** — readonly properties, enums, constructor property promotion, intersection types
-- **Laravel 11** — used only at the boundary (UI + Infrastructure layers)
+- **Laravel 12** — used only at the boundary (UI + Infrastructure layers)
 - **PHPUnit 11** — pure unit tests in `tests/Unit/`, integration in `tests/Feature/`
 - **Sanctum** — API token authentication
 - **SQLite (in-memory)** for tests, file-based for dev
