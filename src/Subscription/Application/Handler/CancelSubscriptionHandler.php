@@ -20,7 +20,8 @@ final class CancelSubscriptionHandler
     {
         $subscription = $this->repository->findById($command->subscriptionId);
 
-        if ($subscription === null) {
+        // Another tenant's subscription looks the same as a missing one, so its existence isn't revealed.
+        if ($subscription === null || ! $subscription->tenantId->equals($command->tenantId)) {
             throw SubscriptionNotFoundException::withId($command->subscriptionId);
         }
 

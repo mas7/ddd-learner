@@ -20,9 +20,9 @@ class ShowSubscriptionEndpointTest extends TestCase
     #[Test]
     public function it_returns_200_with_the_subscription_view(): void
     {
-        $this->authenticate();
+        $user = $this->authenticate();
 
-        $sub = $this->seedTrialing();
+        $sub = $this->seedTrialing($user);
 
         $response = $this->getJson("/api/subscriptions/{$sub->id}");
 
@@ -67,9 +67,9 @@ class ShowSubscriptionEndpointTest extends TestCase
     #[Test]
     public function it_returns_the_status_as_a_string(): void
     {
-        $this->authenticate();
+        $user = $this->authenticate();
 
-        $sub = $this->seedTrialing();
+        $sub = $this->seedTrialing($user);
 
         $response = $this->getJson("/api/subscriptions/{$sub->id}");
 
@@ -86,6 +86,28 @@ class ShowSubscriptionEndpointTest extends TestCase
         $response->assertStatus(401);
     }
 
+    #[Test]
+    public function it_returns_404_for_another_tenants_subscription(): void
+    {
+        $sub = $this->seedTrialing(User::factory()->create());
+
+        $this->authenticate();
+        $response = $this->getJson("/api/subscriptions/{$sub->id}");
+
+        $response->assertStatus(404);
+        $this->assertStringNotContainsString((string) $sub->tenantId, (string) $response->getContent());
+    }
+
+    #[Test]
+    public function it_returns_403_when_the_user_has_no_tenant(): void
+    {
+        $sub = $this->seedTrialing(User::factory()->create());
+
+        Sanctum::actingAs(User::factory()->create(['tenant_id' => null]), ['*']);
+
+        $this->getJson("/api/subscriptions/{$sub->id}")->assertStatus(403);
+    }
+
     private function authenticate(): User
     {
         $user = User::factory()->create();
@@ -94,11 +116,11 @@ class ShowSubscriptionEndpointTest extends TestCase
         return $user;
     }
 
-    private function seedTrialing(): Subscription
+    private function seedTrialing(User $owner): Subscription
     {
         $repo = $this->app->make(SubscriptionRepository::class);
         $sub = Subscription::startWithTrial(
-            TenantId::generate(),
+            TenantId::fromString($owner->tenant_id),
             PlanId::generate(),
             new \DateTimeImmutable('2025-01-01 10:00:00'),
             14,

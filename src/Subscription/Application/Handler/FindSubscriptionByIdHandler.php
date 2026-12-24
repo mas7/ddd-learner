@@ -16,7 +16,8 @@ final class FindSubscriptionByIdHandler
     {
         $subscription = $this->repository->findById($query->subscriptionId);
 
-        if ($subscription === null) {
+        // Another tenant's subscription looks the same as a missing one, so its existence isn't revealed.
+        if ($subscription === null || ! $subscription->tenantId->equals($query->tenantId)) {
             return null;
         }
 

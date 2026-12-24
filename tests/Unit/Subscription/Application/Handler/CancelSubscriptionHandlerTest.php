@@ -28,7 +28,7 @@ class CancelSubscriptionHandlerTest extends TestCase
         $now = new \DateTimeImmutable('2025-01-01');
         $sub = $this->seedTrialing($repo, $now);
 
-        $handler->handle(new CancelSubscriptionCommand($sub->id));
+        $handler->handle(new CancelSubscriptionCommand($sub->id, $sub->tenantId));
 
         $retrieved = $repo->findById($sub->id);
 
@@ -44,7 +44,7 @@ class CancelSubscriptionHandlerTest extends TestCase
         $this->expectException(SubscriptionNotFoundException::class);
 
         $handler->handle(
-            new CancelSubscriptionCommand(SubscriptionId::generate()),
+            new CancelSubscriptionCommand(SubscriptionId::generate(), TenantId::generate()),
         );
     }
 
@@ -72,7 +72,7 @@ class CancelSubscriptionHandlerTest extends TestCase
 
         $this->expectException(\DomainException::class);
 
-        $handler->handle(new CancelSubscriptionCommand($subscriptionId));
+        $handler->handle(new CancelSubscriptionCommand($subscriptionId, $canceled->tenantId));
     }
 
     #[Test]
@@ -84,7 +84,7 @@ class CancelSubscriptionHandlerTest extends TestCase
         $seedTime = new \DateTimeImmutable('2025-01-01');
         $sub = $this->seedTrialing($repo, $seedTime);
 
-        $handler->handle(new CancelSubscriptionCommand($sub->id));
+        $handler->handle(new CancelSubscriptionCommand($sub->id, $sub->tenantId));
 
         $retrieved = $repo->findById($sub->id);
         $this->assertNotNull($retrieved);
@@ -99,7 +99,7 @@ class CancelSubscriptionHandlerTest extends TestCase
         $now = new \DateTimeImmutable('2025-01-01');
         $sub = $this->seedTrialing($repo, $now);
 
-        $handler->handle(new CancelSubscriptionCommand($sub->id));
+        $handler->handle(new CancelSubscriptionCommand($sub->id, $sub->tenantId));
 
         $dispatched = $dispatcher->dispatched();
         $this->assertCount(1, $dispatched);
@@ -113,13 +113,30 @@ class CancelSubscriptionHandlerTest extends TestCase
 
         try {
             $handler->handle(
-                new CancelSubscriptionCommand(SubscriptionId::generate()),
+                new CancelSubscriptionCommand(SubscriptionId::generate(), TenantId::generate()),
             );
             $this->fail('expected SubscriptionNotFoundException');
         } catch (SubscriptionNotFoundException) {
             // expected
         }
 
+        $this->assertCount(0, $dispatcher->dispatched());
+    }
+
+    #[Test]
+    public function it_treats_another_tenants_subscription_as_not_found(): void
+    {
+        [$handler, $repo, $dispatcher] = $this->makeHandler();
+        $sub = $this->seedTrialing($repo, new \DateTimeImmutable('2025-01-01'));
+
+        try {
+            $handler->handle(new CancelSubscriptionCommand($sub->id, TenantId::generate()));
+            $this->fail('expected SubscriptionNotFoundException');
+        } catch (SubscriptionNotFoundException) {
+            // expected
+        }
+
+        $this->assertSame(SubscriptionStatus::Trialing, $repo->findById($sub->id)?->status());
         $this->assertCount(0, $dispatcher->dispatched());
     }
 

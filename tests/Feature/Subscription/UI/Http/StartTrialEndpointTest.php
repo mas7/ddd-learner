@@ -23,7 +23,6 @@ class StartTrialEndpointTest extends TestCase
         $this->authenticate();
 
         $payload = [
-            'tenant_id'  => (string) TenantId::generate(),
             'plan_id'    => (string) PlanId::generate(),
             'trial_days' => 14,
         ];
@@ -46,17 +45,32 @@ class StartTrialEndpointTest extends TestCase
     }
 
     #[Test]
-    public function it_returns_422_when_tenant_id_is_missing(): void
+    public function it_uses_the_users_tenant_and_ignores_one_in_the_request(): void
     {
-        $this->authenticate();
+        $user = $this->authenticate();
+        $otherTenant = (string) TenantId::generate();
 
-        $response = $this->postJson('/api/subscriptions', [
+        $this->postJson('/api/subscriptions', [
+            'tenant_id'  => $otherTenant,
             'plan_id'    => (string) PlanId::generate(),
             'trial_days' => 14,
-        ]);
+        ])->assertStatus(201);
 
-        $response->assertStatus(422);
-        $response->assertJsonValidationErrors(['tenant_id']);
+        $this->assertDatabaseHas('subscriptions', ['tenant_id' => $user->tenant_id]);
+        $this->assertDatabaseMissing('subscriptions', ['tenant_id' => $otherTenant]);
+    }
+
+    #[Test]
+    public function it_returns_403_when_the_user_has_no_tenant(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['tenant_id' => null]), ['*']);
+
+        $this->postJson('/api/subscriptions', [
+            'plan_id'    => (string) PlanId::generate(),
+            'trial_days' => 14,
+        ])->assertStatus(403);
+
+        $this->assertDatabaseCount('subscriptions', 0);
     }
 
     #[Test]
@@ -65,7 +79,6 @@ class StartTrialEndpointTest extends TestCase
         $this->authenticate();
 
         $response = $this->postJson('/api/subscriptions', [
-            'tenant_id'  => (string) TenantId::generate(),
             'plan_id'    => (string) PlanId::generate(),
             'trial_days' => 0,
         ]);
@@ -80,13 +93,12 @@ class StartTrialEndpointTest extends TestCase
         $this->authenticate();
 
         $response = $this->postJson('/api/subscriptions', [
-            'tenant_id'  => 'not-a-uuid',
-            'plan_id'    => (string) PlanId::generate(),
+            'plan_id'    => 'not-a-uuid',
             'trial_days' => 14,
         ]);
 
         $response->assertStatus(422);
-        $response->assertJsonValidationErrors(['tenant_id']);
+        $response->assertJsonValidationErrors(['plan_id']);
     }
 
     #[Test]
@@ -95,7 +107,6 @@ class StartTrialEndpointTest extends TestCase
         $this->authenticate();
 
         $response = $this->postJson('/api/subscriptions', [
-            'tenant_id'  => (string) TenantId::generate(),
             'plan_id'    => (string) PlanId::generate(),
             'trial_days' => 14,
         ]);
@@ -107,7 +118,6 @@ class StartTrialEndpointTest extends TestCase
     public function it_returns_401_when_unauthenticated(): void
     {
         $response = $this->postJson('/api/subscriptions', [
-            'tenant_id'  => (string) TenantId::generate(),
             'plan_id'    => (string) PlanId::generate(),
             'trial_days' => 14,
         ]);

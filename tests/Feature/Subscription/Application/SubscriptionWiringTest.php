@@ -57,15 +57,16 @@ class SubscriptionWiringTest extends TestCase
     #[Test]
     public function cancel_subscription_handler_updates_through_eloquent(): void
     {
+        $tenantId = TenantId::generate();
         $startHandler = $this->app->make(StartTrialHandler::class);
         $cancelHandler = $this->app->make(CancelSubscriptionHandler::class);
 
         $id = $startHandler->handle(
-            new StartTrialCommand(TenantId::generate(), PlanId::generate(), 14),
+            new StartTrialCommand($tenantId, PlanId::generate(), 14),
         );
 
         $cancelHandler->handle(
-            new CancelSubscriptionCommand($id),
+            new CancelSubscriptionCommand($id, $tenantId),
         );
 
         $sub = $this->app->make(SubscriptionRepository::class)->findById($id);

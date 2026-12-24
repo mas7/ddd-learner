@@ -20,7 +20,7 @@ class FindSubscriptionByIdHandlerTest extends TestCase
         $handler = new FindSubscriptionByIdHandler(new InMemorySubscriptionRepository());
 
         $view = $handler->handle(
-            new FindSubscriptionByIdQuery(SubscriptionId::generate())
+            new FindSubscriptionByIdQuery(SubscriptionId::generate(), TenantId::generate())
         );
 
         $this->assertNull($view);
@@ -40,9 +40,10 @@ class FindSubscriptionByIdHandlerTest extends TestCase
         );
         $repo->save($sub);
 
-        $view = $handler->handle(new FindSubscriptionByIdQuery($sub->id));
+        $view = $handler->handle(new FindSubscriptionByIdQuery($sub->id, $sub->tenantId));
 
         $this->assertNotNull($view);
         $this->assertSame((string) $sub->id, $view->id);
+        $this->assertNull($handler->handle(new FindSubscriptionByIdQuery($sub->id, TenantId::generate())));
     }
 }

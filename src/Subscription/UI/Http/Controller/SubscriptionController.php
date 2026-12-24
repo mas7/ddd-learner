@@ -3,6 +3,7 @@
 namespace Subscription\UI\Http\Controller;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Subscription\Application\Command\StartTrialCommand;
 use Subscription\Application\Handler\StartTrialHandler;
 use Subscription\Domain\ValueObject\PlanId;
@@ -24,7 +25,7 @@ class SubscriptionController
         try {
             $id = $handler->handle(
                 new StartTrialCommand(
-                    TenantId::fromString($request->validated('tenant_id')),
+                    $this->tenantOf($request),
                     PlanId::fromString($request->validated('plan_id')),
                     (int) $request->validated('trial_days'),
                 )
@@ -41,12 +42,13 @@ class SubscriptionController
     }
 
     public function cancel(
+        Request $request,
         string $id,
         CancelSubscriptionHandler $handler,
     ): JsonResponse {
         try {
             $handler->handle(
-                new CancelSubscriptionCommand(SubscriptionId::fromString($id)),
+                new CancelSubscriptionCommand(SubscriptionId::fromString($id), $this->tenantOf($request)),
             );
 
             return response()->json(null, 204);
@@ -58,12 +60,13 @@ class SubscriptionController
     }
 
     public function show(
+        Request $request,
         string $id,
         FindSubscriptionByIdHandler $handler,
     ): JsonResponse {
         try {
             $view = $handler->handle(
-                new FindSubscriptionByIdQuery(SubscriptionId::fromString($id)),
+                new FindSubscriptionByIdQuery(SubscriptionId::fromString($id), $this->tenantOf($request)),
             );
 
             if ($view === null) {
@@ -74,5 +77,14 @@ class SubscriptionController
         } catch (\InvalidArgumentException $e) {
             return response()->json(['error' => $e->getMessage()], 422);
         }
+    }
+
+    /** The tenant comes from the signed-in user, never from the request. */
+    private function tenantOf(Request $request): TenantId
+    {
+        $tenantId = $request->user()->tenant_id;
+        abort_if($tenantId === null, 403, 'This user does not belong to a tenant.');
+
+        return TenantId::fromString($tenantId);
     }
 }

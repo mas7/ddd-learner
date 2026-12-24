@@ -14,7 +14,6 @@ class StartTrialRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'tenant_id'  => ['required', 'uuid'],
             'plan_id'    => ['required', 'uuid'],
             'trial_days' => ['required', 'integer', 'min:1'],
         ];

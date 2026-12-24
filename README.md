@@ -2,7 +2,7 @@
 
 A Laravel 11 project demonstrating **Domain-Driven Design with two truly isolated bounded contexts** communicating through domain events. Built as a learning exercise; rigorous enough to ship.
 
-> **208 tests · 453 assertions · ~230ms full suite · 2 bounded contexts · 4 DDD layers · 0 Laravel imports in `Domain/`**
+> **214 tests · 464 assertions · ~230ms full suite · 2 bounded contexts · 4 DDD layers · 0 Laravel imports in `Domain/`**
 
 ---
 
@@ -169,14 +169,14 @@ The Domain layer of either context **could be lifted out and dropped into a Symf
 ```
 
 ```
-............................................................... 63 / 208 ( 30%)
-............................................................... 126 / 208 ( 60%)
-............................................................... 189 / 208 ( 90%)
-...................                                              208 / 208 (100%)
+............................................................... 63 / 214 ( 29%)
+............................................................... 126 / 214 ( 58%)
+............................................................... 189 / 214 ( 88%)
+.........................                                        214 / 214 (100%)
 
 Time: 00:00.232  Memory: 48.5 MB
 
-OK (208 tests, 453 assertions)
+OK (214 tests, 464 assertions)
 ```
 
 Unit tests don't boot Laravel. The domain layer is testable in milliseconds because nothing inside `src/*/Domain/` ever imports `Illuminate\…`.
@@ -193,6 +193,8 @@ Three endpoints, all protected by Sanctum bearer-token auth:
 | `GET` | `/api/subscriptions/{id}` | Fetch the subscription view |
 | `DELETE` | `/api/subscriptions/{id}` | Cancel the subscription |
 
+The tenant comes from the signed-in user, never from the request. Another tenant's subscription returns 404, the same as one that doesn't exist.
+
 Error mapping:
 
 | Failure | HTTP status |
@@ -200,6 +202,7 @@ Error mapping:
 | Validation error (bad input) | 422 |
 | Domain rule violation (e.g., double-cancel) | 422 |
 | Resource not found | 404 |
+| User has no tenant | 403 |
 | Missing/invalid token | 401 |
 
 ---
@@ -244,7 +247,7 @@ Honest list — these are gaps that would close in a production version:
 - **Invoice has no HTTP endpoints yet** — only reachable via the cross-context event subscriber. Adding `GET /api/invoices/{id}` would be mechanical (same pattern as Subscription's).
 - **Hardcoded line price in the event subscriber** — `Money(2900, 'USD')` is a placeholder. A real system would query a Plan repository.
 - **No real payment gateway** — `Invoice::pay()` and `::fail()` are domain transitions; integrating Stripe/PayPal would be an Infrastructure adapter behind a `PaymentGateway` port.
-- **Single-tenant DB schema** — the `tenant_id` columns are indexed but not enforced as multi-tenant isolation at the SQL level.
+- **Tenant isolation is enforced in the application layer** — handlers compare the subscription's tenant with the signed-in user's. The database itself has no row-level rule.
 - **No projection/read-model caching** — `SubscriptionView::fromAggregate()` loads the full aggregate. Fine for now; a real system would denormalise.
 
 ---
